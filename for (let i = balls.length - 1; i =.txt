@@ -1,0 +1,173 @@
+    for (let i = balls.length - 1; i >= 0; i--) {
+      const b = balls[i];
+      const dx = mx - b.x;
+      const dy = my - b.y;
+      if (dx*dx + dy*dy <= b.radius*b.radius) {
+        found = b;
+        break;
+      }
+    }
+    if (!found) return;
+
+    if (e.shiftKey) {
+      found.locked = !found.locked;
+      updateBallList();
+      updateInfoBox();
+      return;
+    }
+
+    if (selectedBalls.has(found)) {
+      selectedBalls.delete(found);
+    } else {
+      selectedBalls.add(found);
+    }
+    updateBallList();
+    updateMergeButton();
+    updateInfoBox();
+  });
+
+  // Drag to pan view
+  let dragStart = null;
+  let offsetX = 0;
+  let offsetY = 0;
+  let viewX = 0;
+  let viewY = 0;
+  let zoom = 1;
+
+  canvas.style.cursor = 'grab';
+
+  canvas.addEventListener('mousedown', (e) => {
+    dragStart = {x: e.clientX, y: e.clientY, viewX, viewY};
+    canvas.style.cursor = 'grabbing';
+  });
+  window.addEventListener('mouseup', () => {
+    dragStart = null;
+    canvas.style.cursor = 'grab';
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragStart) return;
+    offsetX = e.clientX - dragStart.x;
+    offsetY = e.clientY - dragStart.y;
+    viewX = dragStart.viewX + offsetX / zoom;
+    viewY = dragStart.viewY + offsetY / zoom;
+  });
+
+  // Zoom with mouse wheel
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const zoomAmount = 1 - e.deltaY * 0.001;
+    const mouseX = e.clientX;
+    const mouseY = e.clientY;
+
+    // Zoom centered on mouse pos
+    const wx = (mouseX / zoom) + viewX;
+    const wy = (mouseY / zoom) + viewY;
+
+    zoom *= zoomAmount;
+    zoom = Math.min(Math.max(zoom, 0.2), 5);
+
+    viewX = wx - (mouseX / zoom);
+    viewY = wy - (mouseY / zoom);
+  }, {passive: false});
+
+  // Collision detection and resolution
+  function handleCollisions() {
+    for (let i=0; i<balls.length; i++) {
+      const a = balls[i];
+      for (let j=i+1; j<balls.length; j++) {
+        const b = balls[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        const minDist = a.radius + b.radius;
+
+        if (dist < minDist && dist > 0) {
+          // Resolve overlap
+          const overlap = minDist - dist;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const totalMass = a.mass + b.mass;
+
+          // Push balls apart by mass ratio
+          const aMove = overlap * (b.mass / totalMass);
+          const bMove = overlap * (a.mass / totalMass);
+
+          if (!a.locked) {
+            a.x -= nx * aMove;
+            a.y -= ny * aMove;
+          }
+          if (!b.locked) {
+            b.x += nx * bMove;
+            b.y += ny * bMove;
+          }
+
+          // Calculate relative velocity
+          const vxRel = b.vx - a.vx;
+          const vyRel = b.vy - a.vy;
+          const impactSpeed = vxRel * nx + vyRel * ny;
+
+          if (impactSpeed > 0) continue; // moving apart already
+
+          // Elastic collision response with restitution
+          const restitution = (a.abilities.has('Bouncy') || b.abilities.has('Bouncy')) ? 0.9 : 0.5;
+
+          const impulse = (-(1 + restitution) * impactSpeed) / (1/a.mass + 1/b.mass);
+
+          const impulseX = impulse * nx;
+          const impulseY = impulse * ny;
+
+          if (!a.locked) {
+            a.vx -= impulseX / a.mass;
+            a.vy -= impulseY / a.mass;
+          }
+          if (!b.locked) {
+            b.vx += impulseX / b.mass;
+            b.vy += impulseY / b.mass;
+          }
+        }
+      }
+    }
+  }
+
+  // Main update and render loop
+  let lastTime = 0;
+  function loop(time=0) {
+    const dt = (time - lastTime) / 1000 || 0.016;
+    lastTime = time;
+
+    // Update balls
+    for (const b of balls) {
+      b.update(dt);
+    }
+
+    handleCollisions();
+
+    // Clear canvas
+    ctx.clearRect(0, 0, width, height);
+
+    // Save transform and apply pan/zoom
+    ctx.save();
+    ctx.translate(-viewX * zoom, -viewY * zoom);
+    ctx.scale(zoom, zoom);
+
+    // Draw balls
+    for (const b of balls) {
+      b.draw(ctx);
+    }
+
+    ctx.restore();
+
+    requestAnimationFrame(loop);
+  }
+  loop();
+
+  // Initial UI update
+  updateBallList();
+  updateMergeButton();
+  updateInfoBox();
+
+})();
+</script>
+
+</body>
+</html>
